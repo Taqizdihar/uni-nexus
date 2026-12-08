@@ -30,6 +30,7 @@ describe('quotation conversion', () => {
       custom_requests: {
         update: vi.fn().mockResolvedValue({ ...quote.custom_requests, status: 'ACCEPTED' }),
       },
+      design_assets: { findMany: vi.fn().mockResolvedValue([]) },
       audit_logs: { create: vi.fn() },
       notification_settings: { findFirst: vi.fn().mockResolvedValue(null) },
       workspace_members: { findFirst: vi.fn().mockResolvedValue(null) },

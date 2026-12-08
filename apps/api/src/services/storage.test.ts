@@ -24,7 +24,7 @@ describe('private local storage', () => {
   });
   it('rejects executable formats, mismatched types, and forged image headers', () => {
     const file = { originalname: 'payload.html', mimetype: 'text/html', size: 6, buffer: Buffer.from('<html>') };
-    expect(() => validateUpload(file, 1024)).toThrow('Unsupported');
+    expect(() => validateUpload(file, 1024)).toThrow('Jenis berkas tidak didukung');
     expect(() => validateUpload({ ...file, originalname: 'photo.png', mimetype: 'image/png' }, 1024)).toThrow('content does not match');
     expect(() => validateUpload({ ...file, originalname: 'notes.txt' }, 1024)).toThrow('MIME');
   });
@@ -32,7 +32,7 @@ describe('private local storage', () => {
     const file = { originalname: '..\\reference.pdf', mimetype: 'application/pdf', size: 9, buffer: Buffer.from('%PDF-1.7\n') };
     expect(validateUpload(file, 1024).filename).toBe('reference.pdf');
     expect(() => validateUpload(file, 4)).toThrow('exceeds');
-    expect(() => validateUpload(file, 1024, true)).toThrow('Unsupported');
+    expect(() => validateUpload(file, 1024, true)).toThrow('Jenis berkas tidak didukung');
   });
   it('validates AVIF using its ISO-BMFF ftyp brand', () => {
     const avif = Buffer.alloc(24);

@@ -3,11 +3,14 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { prisma } from './lib/prisma.js';
 import { ensureBuiltinPets } from './modules/pet-management/service.js';
+import { startGenerationWorker } from './modules/generation/jobs.js';
 
 let server: Server | undefined;
+let stopGeneration = () => {};
 async function start() {
   await prisma.$transaction((tx) => ensureBuiltinPets(tx));
-  server = createApp().listen(env.PORT, () => {
+  server = createApp().listen({ port: env.PORT, host: env.API_HOST }, () => {
+    stopGeneration = startGenerationWorker();
     console.info(`UNI-NEXUS API listening on http://localhost:${env.PORT}`);
   });
   server.on('error', () => {
@@ -23,6 +26,7 @@ let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
+  stopGeneration();
   const timer = setTimeout(() => {
     process.exit(1);
   }, 10000);

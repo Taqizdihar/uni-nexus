@@ -1,33 +1,11 @@
 import type { RequestHandler } from 'express';
-import { REVIEWER_ROLE_CODES } from '@uni-nexus/shared';
+import { hasPermission, REVIEWER_ROLE_CODES } from '@uni-nexus/shared';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { env } from '../config/env.js';
 import { matchesFingerprint, verifySession } from '../modules/auth/session.js';
 
-// User Management uses the exact official executive set, independently of business wildcards.
-export const rolePermissions: Readonly<Record<string, readonly string[]>> = {
-  // Legacy codes: no rows use these anymore, kept only as compatibility artifacts.
-  OWNER: ['*'],
-  ADMIN: ['*'],
-  MANAGER: ['read', 'sales', 'design', 'production', 'finance', 'audit'],
-  DESIGNER: ['read', 'design'],
-  OPERATOR: ['read', 'production'],
-  // Official UNI-NEXUS roles.
-  CEO: ['*'],
-  CTO: ['*'],
-  COO: ['*'],
-  CVO: ['*'],
-  '3D_DESIGNER': ['read', 'design'],
-  STAFF_OF_SPECIALTY: ['read', 'production'],
-  STAFF: ['read'],
-};
-
-export function hasPermission(role: string, permission: string): boolean {
-  if (permission === 'user_management') return (REVIEWER_ROLE_CODES as readonly string[]).includes(role.toUpperCase());
-  const permissions = rolePermissions[role.toUpperCase()] ?? [];
-  return permissions.includes('*') || permissions.includes(permission);
-}
+export { hasPermission, rolePermissions } from '@uni-nexus/shared';
 
 export const requireAuth: RequestHandler = async (request, _response, next) => {
   try {

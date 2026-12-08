@@ -12,6 +12,7 @@ const boolean = z.enum(['true', 'false']).transform((value) => value === 'true')
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  API_HOST: z.string().trim().min(1).optional(),
   DATABASE_URL: z
     .string()
     .url()
@@ -38,6 +39,9 @@ const schema = z.object({
     .positive()
     .max(100 * 1024 * 1024)
     .default(25 * 1024 * 1024),
+  GEMINI_API_KEY: z.string().trim().default(''),
+  GEMINI_GENERATION_MODEL: z.string().trim().min(1).max(100).default('gemini-3.5-flash-lite'),
+  GEMINI_FALLBACK_MODEL: z.string().trim().max(100).default('gemini-3.8-flash'),
 });
 
 export function parseEnvironment(input: NodeJS.ProcessEnv) {

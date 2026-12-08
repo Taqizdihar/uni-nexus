@@ -1,69 +1,50 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import studioArtwork from '../assets/branding/logos/uni-inside-studio/Uni-Inside Complex.avif';
 
 export function WorkspaceUpdateModal({ onClose }: { onClose: () => void }) {
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const closeTimeoutRef = useRef<number | null>(null);
-  const isClosingRef = useRef(false);
-  const [isClosing, setIsClosing] = useState(false);
-
-  const requestClose = useCallback(() => {
-    if (isClosingRef.current) return;
-    isClosingRef.current = true;
-    setIsClosing(true);
-    closeTimeoutRef.current = window.setTimeout(onClose, 260);
-  }, [onClose]);
-
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') requestClose();
-    };
-    document.body.style.overflow = 'hidden';
-    document.addEventListener('keydown', onKeyDown);
-    closeButtonRef.current?.focus();
+    const element = ref.current;
+    const trigger = document.activeElement as HTMLElement | null;
+    element?.showModal();
     return () => {
-      if (closeTimeoutRef.current !== null) window.clearTimeout(closeTimeoutRef.current);
-      document.body.style.overflow = overflow;
-      document.removeEventListener('keydown', onKeyDown);
-      previous?.focus();
+      element?.close();
+      trigger?.focus();
     };
-  }, [requestClose]);
-
-  return createPortal(
-    <div
-      className={`modal-backdrop workspace-update-backdrop${isClosing ? ' is-closing' : ''}`}
-      onClick={requestClose}
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="workspace-update-modal"
+      aria-labelledby="workspace-update-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
-      <section
-        className={`workspace-update-modal${isClosing ? ' is-closing' : ''}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="workspace-update-title"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <div className="workspace-update-body">
         <button
-          ref={closeButtonRef}
-          className="workspace-update-close"
           type="button"
+          className="icon-button modal-close"
           aria-label="Tutup"
-          onClick={requestClose}
+          onClick={onClose}
         >
-          <X size={38} strokeWidth={2.5} />
+          <X size={18} />
         </button>
         <img className="workspace-update-artwork" src={studioArtwork} alt="Uni-Inside Studio" />
-        <p className="workspace-update-eyebrow">In Update</p>
-        <h2 id="workspace-update-title">Workspace: STUDIO</h2>
-        <p className="workspace-update-copy">
-          Nexus adalah koneksi dan berhubungan dengan adanya penyediaan CDN sebagai object storage
-          yang lebih besar. Maka diadakan update untuk workspace Studio dalam UNI-NEXUS. Harap
-          ditunggu paralel dengan desain 3D, ya.
+        <h2 id="workspace-update-title">Pembaruan Workspace Studio</h2>
+        <p>
+          Workspace Studio sedang diperbarui untuk mendukung penyimpanan objek dan CDN yang lebih
+          besar.
         </p>
-      </section>
-    </div>,
-    document.body,
+        <button type="button" className="button secondary" onClick={onClose}>
+          Kembali ke Workspace
+        </button>
+      </div>
+    </dialog>
   );
 }

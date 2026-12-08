@@ -1,36 +1,310 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowRight, Box, CheckCircle2, ChevronRight, ClipboardList, Clock3, Layers3, MessageSquare, Plus, Printer, ReceiptText } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardList,
+  Clock3,
+  Layers3,
+  MessageSquare,
+  Plus,
+  Printer,
+  ReceiptText,
+  type LucideIcon,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, type Envelope, type Row } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { display, money, recordName, titleCase } from '../lib/format';
-import { Badge, EmptyState, ErrorState, PageHeader, Spinner } from '../components/ui';
+import { Badge, EmptyState, ErrorState, PageHeader, SkeletonRows } from '../components/ui';
+import { canOpenAudit } from '../components/workspace-navigation';
 
-type DashboardData = { metrics: { openRequests: number; pendingQuotations: number; activeOrders: number; queuedProduction: number; activePrints: number; workflowCounts: Record<string, number>; materialUsageGram: string; estimatedHpp: string; actualHpp: string }; printers: { status: string; count: number }[]; recentFailures: Row[]; recentActivity: Row[] };
+type DashboardData = {
+  metrics: {
+    openRequests: number;
+    pendingQuotations: number;
+    activeOrders: number;
+    queuedProduction: number;
+    activePrints: number;
+    workflowCounts: Record<string, number>;
+    materialUsageGram: string;
+    estimatedHpp: string | null;
+    actualHpp: string | null;
+  };
+  printers: { status: string; count: number }[];
+  recentFailures: Row[];
+  recentActivity: Row[];
+};
+const stages = [
+  { key: 'REQUEST', label: 'Permintaan baru', icon: MessageSquare },
+  { key: 'DESIGN', label: 'Desain', icon: Layers3 },
+  { key: 'QUOTATION', label: 'Penawaran', icon: ReceiptText },
+  { key: 'READY_FOR_PRODUCTION', label: 'Siap produksi', icon: ClipboardList },
+  { key: 'PRODUCTION', label: 'Produksi', icon: Printer },
+  { key: 'COMPLETION', label: 'QC dan pengemasan', icon: CheckCircle2 },
+];
+const countLabel = new Intl.NumberFormat('id-ID');
+const timeField = { name: 'created_at', label: 'Waktu', type: 'datetime' } as const;
+
+function Metric({
+  label,
+  value,
+  icon: Icon,
+  to,
+  note,
+}: {
+  label: string;
+  value: number;
+  icon: LucideIcon;
+  to: string;
+  note: string;
+}) {
+  return (
+    <Link className="dashboard-kpi" to={to}>
+      <div className="dashboard-kpi-top">
+        <span>{label}</span>
+        <span className="dashboard-kpi-icon">
+          <Icon size={16} aria-hidden />
+        </span>
+      </div>
+      <strong>{countLabel.format(value)}</strong>
+      <small>{note}</small>
+    </Link>
+  );
+}
 
 export function Dashboard() {
-  const { workspace, session } = useAuth();
-  const query = useQuery({ queryKey: ['dashboard', workspace!.id], queryFn: async () => (await api<Envelope<DashboardData>>('/dashboard', { workspace: workspace!.id })).data });
-  if (query.isPending) return <Spinner />;
-  if (query.isError) return <ErrorState error={query.error} retry={() => void query.refetch()} />;
+  const { workspace } = useAuth();
+  const query = useQuery({
+    queryKey: ['dashboard', workspace!.id],
+    queryFn: async () =>
+      (await api<Envelope<DashboardData>>('/dashboard', { workspace: workspace!.id })).data,
+  });
+  const header = (
+    <PageHeader
+      title="Ringkasan Operasional"
+      description="Pantau pesanan, antrean produksi, dan ketersediaan printer."
+      actions={
+        <Link to="/app/requests/new" className="button primary">
+          <Plus size={16} />
+          Permintaan Baru
+        </Link>
+      }
+    />
+  );
+  if (query.isPending)
+    return (
+      <>
+        {header}
+        <div className="panel">
+          <SkeletonRows label="Memuat ringkasan operasional" />
+        </div>
+      </>
+    );
+  if (query.isError)
+    return (
+      <>
+        {header}
+        <ErrorState error={query.error} retry={() => void query.refetch()} />
+      </>
+    );
+
   const { metrics, printers, recentActivity, recentFailures } = query.data;
   const totalPrinters = printers.reduce((sum, item) => sum + Number(item.count), 0);
-  const cards = [
-    { label: 'Permintaan Baru', count: metrics.workflowCounts.REQUEST ?? 0, icon: MessageSquare, path: 'pesanan?stage=REQUEST', note: 'Butuh tindak lanjut awal', color: 'teal' },
-    { label: 'Sedang Desain', count: metrics.workflowCounts.DESIGN ?? 0, icon: Layers3, path: 'pesanan?stage=DESIGN', note: 'Pekerjaan desain aktif', color: 'purple' },
-    { label: 'Menunggu Penawaran', count: metrics.workflowCounts.QUOTATION ?? 0, icon: ReceiptText, path: 'pesanan?stage=QUOTATION', note: 'Harga atau persetujuan', color: 'amber' },
-    { label: 'Siap Produksi', count: metrics.workflowCounts.READY_FOR_PRODUCTION ?? 0, icon: ClipboardList, path: 'pesanan?stage=READY_FOR_PRODUCTION', note: 'Handoff ke operasional', color: 'blue' },
-    { label: 'Sedang Produksi', count: metrics.workflowCounts.PRODUCTION ?? 0, icon: Printer, path: 'produksi?tab=PRINTING', note: `${metrics.queuedProduction} tugas dalam antrean`, color: 'purple' },
-    { label: 'Menunggu QC', count: metrics.workflowCounts.COMPLETION ?? 0, icon: CheckCircle2, path: 'pesanan?stage=COMPLETION', note: 'QC atau pengemasan', color: 'teal' },
-  ];
-  return <><PageHeader eyebrow="RINGKASAN WORKSPACE" title={`Selamat datang kembali, ${session?.user.full_name.split(' ')[0] || 'tim'}.`} description="Ringkasan aktivitas yang sedang berlangsung di operasional Anda." actions={<Link to="/app/requests/new" className="button primary"><Plus size={17} />Permintaan Baru</Link>} />
-    <div className="overview-banner"><div className="banner-icon"><Layers3 size={27} strokeWidth={1.5} /></div><div><strong>Kerja yang baik dimulai dari alur kerja yang terhubung.</strong><p>Dari permintaan pertama hingga pemeriksaan kualitas akhir, pantau setiap tahapnya.</p></div><Link to="/app/produksi">Lihat Produksi<ArrowRight size={16} /></Link></div>
-    <div className="metric-grid">{cards.map(({ label, count, icon: Icon, path, note, color }) => <Link className="metric-card" to={`/app/${path}`} key={path}><div className="metric-top"><span>{label}</span><span className={`metric-icon ${color}`}><Icon size={18} /></span></div><strong className="metric-value">{count.toLocaleString()}</strong><div className="metric-bottom"><span>{note}</span><ArrowDownRight size={17} /></div></Link>)}</div>
-    <div className="dashboard-grid"><section className="panel workflow-panel"><div className="panel-heading"><div><h2>Alur Pesanan</h2><p>Setiap tahap punya tempatnya.</p></div><Link to="/app/pesanan">Lihat Pesanan<ChevronRight size={15} /></Link></div><div className="pipeline">{[{ name: 'Permintaan', count: metrics.workflowCounts.REQUEST ?? 0, icon: MessageSquare, link: 'pesanan?stage=REQUEST' }, { name: 'Desain', count: metrics.workflowCounts.DESIGN ?? 0, icon: Layers3, link: 'pesanan?stage=DESIGN' }, { name: 'Penawaran', count: metrics.workflowCounts.QUOTATION ?? 0, icon: ReceiptText, link: 'pesanan?stage=QUOTATION' }, { name: 'Produksi', count: metrics.workflowCounts.PRODUCTION ?? 0, icon: Box, link: 'produksi' }, { name: 'QC', count: metrics.workflowCounts.COMPLETION ?? 0, icon: CheckCircle2, link: 'produksi?tab=QC' }].map(({ name, count, icon: Icon, link }) => <Link to={`/app/${link}`} key={name} className="pipeline-step"><span><Icon size={20} /></span><strong>{count}</strong><small>{name}</small></Link>)}</div><div className="panel-note"><CheckCircle2 size={15} />Permintaan, penawaran, pesanan, dan produksi tetap terhubung sebagai catatan yang berbeda.</div></section>
-      <section className="panel"><div className="panel-heading"><div><h2>Lantai Printer</h2><p>{totalPrinters} {totalPrinters === 1 ? 'printer' : 'printer'} di workspace Anda</p></div><Printer size={20} /></div>{totalPrinters ? <div className="printer-status-list">{printers.map((item) => <Link to={`/app/printers?status=${item.status}`} key={item.status}><Badge value={item.status} /><strong>{item.count}</strong></Link>)}</div> : <EmptyState title="Bengkel yang masih sepi" description="Tambahkan printer pertama Anda untuk mulai mengelola lantai produksi." action={<Link className="text-link" to="/app/printers/new">Tambah printer<ArrowRight size={15} /></Link>} />}</section>
-      <section className="panel"><div className="panel-heading"><div><h2>Aktivitas Terbaru</h2><p>Catatan bersama dari pekerjaan tim Anda.</p></div><Link to="/app/audit">Lihat Semua<ChevronRight size={15} /></Link></div>{recentActivity.length ? <div className="activity-list">{recentActivity.slice(0, 6).map((item) => <div className="activity-item" key={item.id}><span className="activity-icon"><Clock3 size={16} /></span><div><strong>{titleCase(String(item.action || 'Updated'))} · {titleCase(String(item.entity_type || 'record'))}</strong><small>{display(item.created_at, { name: 'created_at', label: 'Date', type: 'datetime' })}</small></div></div>)}</div> : <EmptyState title="Ceritanya dimulai di sini" description="Perubahan pada permintaan, pesanan, dan produksi akan muncul di sini seiring tim Anda mulai bekerja." />}</section>
-      <section className="panel"><div className="panel-heading"><div><h2>Biaya & Material</h2><p>Total tercatat di workspace</p></div><Link to="/app/costing">Detail<ChevronRight size={15} /></Link></div><div className="cost-overview"><div><span>Estimasi HPP</span><strong>{money(metrics.estimatedHpp)}</strong></div><div><span>HPP Aktual</span><strong>{money(metrics.actualHpp)}</strong></div><div><span>Material terpakai</span><strong>{display(metrics.materialUsageGram)} <small>g</small></strong></div></div><div className="panel-note"><Layers3 size={15} />Berdasarkan biaya dan pemakaian material yang tercatat.</div></section>
-    </div>
-    {recentFailures.length > 0 && <section className="panel attention-panel"><div className="panel-heading"><div><h2>Kegagalan Cetak untuk Ditinjau</h2><p>Pelajari setiap kegagalan agar proses berikutnya lebih baik.</p></div><Link to="/app/produksi?tab=ATTENTION">Buka Produksi<ChevronRight size={15} /></Link></div><div className="activity-list">{recentFailures.slice(0, 4).map((item) => <Link className="activity-item" to="/app/produksi?tab=ATTENTION" key={item.id}><span className="activity-icon amber"><Printer size={17} /></span><div><strong>{String(item.failure_type || item.reason || recordName(item))}</strong><small>{display(item.created_at, { name: 'created_at', label: 'Date', type: 'datetime' })}</small></div><ChevronRight size={16} /></Link>)}</div></section>}
-  </>;
+  const maxStage = Math.max(1, ...stages.map(({ key }) => metrics.workflowCounts[key] ?? 0));
+  const hasCosts = metrics.estimatedHpp != null || metrics.actualHpp != null;
+  return (
+    <>
+      {header}
+      <div className="dashboard-summary">
+        <section className="dashboard-kpis" aria-label="Indikator operasional">
+          <Metric
+            label="Pesanan aktif"
+            value={metrics.activeOrders}
+            icon={ClipboardList}
+            to="/app/pesanan"
+            note="Pesanan dalam proses"
+          />
+          <Metric
+            label="Dalam antrean"
+            value={metrics.queuedProduction}
+            icon={Clock3}
+            to="/app/produksi?tab=PRINT_QUEUE"
+            note="Pekerjaan produksi"
+          />
+          <Metric
+            label="Tugas cetak aktif"
+            value={metrics.activePrints}
+            icon={Printer}
+            to="/app/produksi?tab=PRINTING"
+            note="Antrean, cetak, atau jeda"
+          />
+          <Metric
+            label="Pesanan selesai"
+            value={metrics.workflowCounts.COMPLETED ?? 0}
+            icon={CheckCircle2}
+            to="/app/pesanan?stage=COMPLETED"
+            note="Pesanan yang telah ditutup"
+          />
+        </section>
+        <div className="dashboard-overview-grid">
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Alur Pesanan</h2>
+              <Link to="/app/pesanan">
+                Lihat pesanan
+                <ChevronRight size={15} />
+              </Link>
+            </div>
+            <div className="dashboard-stages">
+              {stages.map(({ key, label, icon: Icon }) => {
+                const count = metrics.workflowCounts[key] ?? 0;
+                return (
+                  <Link key={key} className="dashboard-stage" to={'/app/pesanan?stage=' + key}>
+                    <Icon size={16} aria-hidden />
+                    <span>{label}</span>
+                    <span className="dashboard-stage-meter" aria-hidden>
+                      <span style={{ width: (count / maxStage) * 100 + '%' }} />
+                    </span>
+                    <strong>{countLabel.format(count)}</strong>
+                    <ChevronRight size={14} aria-hidden />
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Status Printer</h2>
+                <p>{countLabel.format(totalPrinters)} unit terdaftar</p>
+              </div>
+              <Link to="/app/printers">
+                Buka printer
+                <ChevronRight size={15} />
+              </Link>
+            </div>
+            {totalPrinters ? (
+              <div className="printer-status-list">
+                {printers.map((item) => (
+                  <Link
+                    to={'/app/printers?' + new URLSearchParams({ status: item.status })}
+                    key={item.status}
+                  >
+                    <Badge value={item.status} />
+                    <strong>{countLabel.format(item.count)}</strong>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="Belum ada printer"
+                description="Tambahkan unit printer untuk memantau statusnya."
+              />
+            )}
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>Aktivitas Terbaru</h2>
+              {canOpenAudit(workspace!.role) && (
+                <Link to="/app/audit">
+                  Buka audit
+                  <ChevronRight size={15} />
+                </Link>
+              )}
+            </div>
+            {recentActivity.length ? (
+              <div className="activity-list">
+                {recentActivity.slice(0, 6).map((item) => (
+                  <div className="activity-item" key={item.id}>
+                    <span className="activity-icon">
+                      <Clock3 size={15} />
+                    </span>
+                    <div>
+                      <strong>
+                        {titleCase(String(item.action ?? 'Pembaruan'))} ·{' '}
+                        {titleCase(String(item.entity_type ?? 'Catatan'))}
+                      </strong>
+                      <small>{display(item.created_at, timeField)}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="Belum ada aktivitas"
+                description="Perubahan terbaru pada catatan workspace akan tampil di sini."
+              />
+            )}
+          </section>
+          <section className="panel">
+            <div className="panel-heading">
+              <h2>{hasCosts ? 'Biaya dan Material' : 'Material'}</h2>
+              <Link to="/app/filament">
+                Stok filamen
+                <ChevronRight size={15} />
+              </Link>
+            </div>
+            <dl className="dashboard-material">
+              <div>
+                <dt>Material terpakai</dt>
+                <dd>
+                  <strong>{countLabel.format(Number(metrics.materialUsageGram))} g</strong>
+                </dd>
+              </div>
+              {metrics.estimatedHpp != null && (
+                <div>
+                  <dt>Estimasi HPP</dt>
+                  <dd>
+                    <strong>{money(metrics.estimatedHpp)}</strong>
+                  </dd>
+                </div>
+              )}
+              {metrics.actualHpp != null && (
+                <div>
+                  <dt>HPP aktual</dt>
+                  <dd>
+                    <strong>{money(metrics.actualHpp)}</strong>
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {hasCosts && (
+              <Link className="text-link" to="/app/kalkulasi">
+                Buka kalkulasi
+                <ArrowRight size={15} />
+              </Link>
+            )}
+          </section>
+        </div>
+        {recentFailures.length > 0 && (
+          <section className="panel attention-panel">
+            <div className="panel-heading">
+              <h2>Kegagalan Cetak Terbaru</h2>
+              <Link to="/app/produksi?tab=ATTENTION">
+                Buka produksi
+                <ChevronRight size={15} />
+              </Link>
+            </div>
+            <div className="activity-list">
+              {recentFailures.slice(0, 4).map((item) => (
+                <Link className="activity-item" to="/app/produksi?tab=ATTENTION" key={item.id}>
+                  <span className="activity-icon amber">
+                    <Printer size={16} />
+                  </span>
+                  <div>
+                    <strong>
+                      {String(item.failure_type || item.description || recordName(item))}
+                    </strong>
+                    <small>{display(item.created_at, timeField)}</small>
+                  </div>
+                  <ChevronRight size={15} />
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </>
+  );
 }

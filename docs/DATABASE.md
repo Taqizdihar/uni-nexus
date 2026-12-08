@@ -12,9 +12,22 @@ nothing in the app, its scripts, or its tests creates, drops, or force-resets ta
 - `prisma db push --force-reset`
 - `DROP DATABASE` / `DROP TABLE`
 
-There is no `prisma/migrations` directory in this project and no migration workflow —
-schema changes happen in MySQL directly (or via whatever process owns
-`uni-nexus_db`), and this repository is re-pointed at the result.
+There is no Prisma Migrate history. Reviewed additive changes are applied as SQL
+under `docs/migrations` against the database configured locally. The [production workspace
+migration](migrations/2026-12-production-workspace.sql) adds nullable QC assignment and
+manufactured-quantity fields to `production_jobs`, plus the `ai_generation_jobs`
+and `cost_calculations` tables. It preserves existing rows and can be rerun after
+an interrupted deployment. Back up the target database before applying it.
+
+For the local Laragon database named `uni-nexus`, run in the MySQL client:
+
+```sql
+USE `uni-nexus`;
+SOURCE C:/Users/paldo/uni-nexus/docs/migrations/2026-12-production-workspace.sql;
+```
+
+Run `npm run db:generate` from the repository root after applying the migration.
+For a database with a different name, select the name in `apps/api/.env`.
 
 The Pet rollout is documented in
 [docs/migrations/2026-09-pet-management.sql](migrations/2026-09-pet-management.sql). It

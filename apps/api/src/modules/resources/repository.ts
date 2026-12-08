@@ -30,11 +30,19 @@ export function modelFor(table: string) {
   if (!model) throw new AppError(500, 'Schema metadata is unavailable.');
   return model;
 }
-const parentKeys: Record<string, string> = {
-  product_variants: 'product_id', product_images: 'product_id', product_assets: 'product_id',
-  product_sales_channels: 'product_id', request_files: 'custom_request_id', request_notes: 'custom_request_id',
-  quotation_items: 'quotation_id', order_items: 'order_id', experiment_measurements: 'experiment_id',
-  qc_check_items: 'qc_inspection_id', ip_review_checklists: 'ip_review_id',
+// Prisma's runtime metadata includes relation names and types, but not their foreign-key fields.
+const workspaceParentRelations: Partial<Record<string, string>> = {
+  product_variants: 'products',
+  product_images: 'products',
+  product_assets: 'products',
+  product_sales_channels: 'products',
+  request_files: 'custom_requests',
+  request_notes: 'custom_requests',
+  quotation_items: 'quotations',
+  order_items: 'orders',
+  experiment_measurements: 'experiments',
+  qc_check_items: 'qc_inspections',
+  ip_review_checklists: 'ip_reviews',
 };
 export function scopeFor(table: string, workspaceId: bigint, userId: bigint): Row {
   const model = modelFor(table);
@@ -42,8 +50,8 @@ export function scopeFor(table: string, workspaceId: bigint, userId: bigint): Ro
     return {workspace_id: workspaceId, ...(table === 'notifications' ? {recipient_user_id: userId} : {})};
   }
   if (table === 'customers') return {}; // Existing schema intentionally uses a company-wide directory.
-  const parentKey = parentKeys[table];
-  const parent = model.fields.find(field => field.kind === 'object' && field.relationFromFields?.includes(parentKey!));
+  const relation = workspaceParentRelations[table];
+  const parent = model.fields.find(field => field.kind === 'object' && field.name === relation);
   if (!parent) throw new AppError(403, 'This resource has no authorized workspace scope.');
   return {[parent.name]: scopeFor(parent.type, workspaceId, userId)};
 }
@@ -53,7 +61,7 @@ export async function verifyReferences(db: Database, resource: ResourceDefinitio
     if (value === undefined || value === null) continue;
     const id = BigInt(String(value));
     if (field.reference === 'users') {
-      const member = await db.workspace_members.findFirst({where:{workspace_id: workspaceId,user_id:id,membership_status:'ACTIVE',users:{is_active:true,account_status:'ACTIVE'}}});
+      const member = await db.workspace_members.findFirst({where:{workspace_id: workspaceId,user_id:id,membership_status:'ACTIVE',roles:{is_active:true},users:{is_active:true,account_status:'ACTIVE'}}});
       if (!member) throw new AppError(422, `${field.label} must be an active member of this workspace.`, 'INVALID_REFERENCE');
       continue;
     }

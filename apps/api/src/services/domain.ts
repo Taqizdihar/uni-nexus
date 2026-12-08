@@ -5,6 +5,7 @@ import { audit, type WorkspaceContext } from './audit.js';
 import { InAppNotificationProvider } from './notifications.js';
 import { validateTransition } from './status.js';
 import { calculateQuotationItemPricing } from '../modules/workflows/pricing.js';
+import { fillSlicingDraft, linkDesignAsset, linkRequestDesign } from './design-links.js';
 import {
   assertOrderCanComplete,
   assertPackagingReady,
@@ -160,6 +161,14 @@ export async function beforeWrite(tx: Prisma.TransactionClient, table: string, d
 }
 
 export async function afterWrite(tx: Prisma.TransactionClient, table: string, record: Row, existing: Row | null, context: WorkspaceContext): Promise<void> {
+  if (table === 'design_assets' && (record.object_key || record.external_url) &&
+      (!existing || ['object_key', 'external_url', 'file_name', 'asset_type', 'version_label', 'custom_request_id', 'design_task_id']
+        .some((field) => record[field] !== existing[field]))) {
+    await linkDesignAsset(tx, id(record.id), context);
+  }
+  if (table === 'production_jobs' && !existing) {
+    await fillSlicingDraft(tx, id(record.id), context);
+  }
   if (table === 'quotation_items') {
     const quoteId = id(record.quotation_id);
     const quote = await tx.quotations.findUniqueOrThrow({ where: { id: quoteId } });
@@ -179,6 +188,29 @@ export async function afterWrite(tx: Prisma.TransactionClient, table: string, re
     const total = (await tx.order_items.aggregate({ where: { order_id: orderId }, _sum: { total_price: true } }))._sum.total_price;
     const updated = await tx.orders.update({ where: { id: orderId }, data: { subtotal: money(total), total_price: documentTotal(total, order.discount_amount) } });
     await audit(tx, context, 'RECALCULATED', 'orders', orderId, order, updated);
+    if (record.design_asset_id && (!existing || existing.design_asset_id !== record.design_asset_id || existing.product_id !== record.product_id))
+      await linkDesignAsset(tx, id(record.design_asset_id), context);
+    else if (updated.custom_request_id != null && !record.design_asset_id && (!existing || (!existing.design_asset_id && existing.product_id !== record.product_id)))
+      await linkRequestDesign(tx, updated.custom_request_id, context);
+  }
+  if (table === 'design_tasks' && record.assigned_to_user_id != null &&
+      String(record.assigned_to_user_id) !== String(existing?.assigned_to_user_id) &&
+      !['COMPLETED', 'CANCELLED'].includes(String(record.status))) {
+    const request = await tx.custom_requests.findFirst({
+      where: { id: id(record.custom_request_id), workspace_id: context.workspaceId },
+      select: { title: true, request_number: true },
+    });
+    const requestName = request?.title?.trim() || request?.request_number || `Permintaan #${record.custom_request_id}`;
+    await new InAppNotificationProvider(tx).send({
+      workspaceId: context.workspaceId,
+      recipientUserId: id(record.assigned_to_user_id),
+      event: existing ? 'design_tasks.assigned' : 'design_tasks.created',
+      title: 'Tugas Desain 3D Baru',
+      message: `Kamu ditugaskan membuat desain 3D untuk ${requestName}.`,
+      entityType: table,
+      entityId: id(record.id),
+    });
+    return;
   }
   const eventTables = new Set(['custom_requests', 'design_tasks', 'quotations', 'orders', 'production_jobs', 'print_jobs', 'print_failures', 'qc_inspections']);
   if (eventTables.has(table) && (!existing || record.status !== existing.status)) {

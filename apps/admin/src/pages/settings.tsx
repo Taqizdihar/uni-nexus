@@ -168,7 +168,7 @@ export function Settings() {
   const requested = searchParams.get('tab') || 'account';
   const tab = tabs.some((item) => item.key === requested) ? requested : 'account';
   return <><PageHeader eyebrow="WORKSPACE ANDA" title="Pengaturan" description="Kelola akun, workspace, dan akses tim Anda." />
-    <nav className="section-tabs" aria-label="Bagian pengaturan">{tabs.map((item) => <button key={item.key} className={tab === item.key ? 'selected' : ''} onClick={() => setSearchParams(item.key === 'account' ? {} : { tab: item.key })}>{item.label}</button>)}</nav>
+    <nav className="section-tabs" aria-label="Bagian pengaturan">{tabs.map((item) => <button type="button" key={item.key} aria-pressed={tab === item.key} className={tab === item.key ? 'selected' : ''} onClick={() => setSearchParams(item.key === 'account' ? {} : { tab: item.key })}>{item.label}</button>)}</nav>
     {tab === 'account' && <AccountTab />}
     {tab === 'workspace' && <WorkspaceTab />}
     {tab === 'members' && <MembersTab />}

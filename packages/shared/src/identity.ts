@@ -9,8 +9,32 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   STAFF_OF_SPECIALTY: 'Staff of Specialty',
   STAFF: 'Staff',
 };
-/** Roles with the account-management (User Management) permission; see rolePermissions in the API. */
+/** Roles with the account-management (User Management) permission. */
 export const REVIEWER_ROLE_CODES: readonly RoleCode[] = ['CEO', 'COO', 'CTO', 'CVO'];
+
+export const rolePermissions: Readonly<Record<string, readonly string[]>> = {
+  OWNER: ['*'],
+  ADMIN: ['*'],
+  MANAGER: ['read', 'sales', 'design', 'generate_model', 'production', 'calculate_hpp', 'finance', 'audit'],
+  DESIGNER: ['read', 'design', 'generate_model'],
+  OPERATOR: ['read', 'production'],
+  CEO: ['*'],
+  CTO: ['*'],
+  COO: ['*'],
+  CVO: ['*'],
+  '3D_DESIGNER': ['read', 'design', 'generate_model'],
+  STAFF_OF_SPECIALTY: ['read', 'production', 'generate_model', 'calculate_hpp'],
+  STAFF: ['read'],
+};
+
+export function hasPermission(role: string, permission: string): boolean {
+  const code = role.toUpperCase();
+  if (permission === 'user_management') return (REVIEWER_ROLE_CODES as readonly string[]).includes(code);
+  const permissions = rolePermissions[code] ?? [];
+  if (permission === 'create_custom_request' || permission === 'create_design_task')
+    return permissions.includes('*') || permissions.includes('read');
+  return permissions.includes('*') || permissions.includes(permission);
+}
 
 /**
  * Organizational seats that only one person may hold at a time, globally, across every workspace.

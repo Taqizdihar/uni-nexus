@@ -10,10 +10,13 @@ import { beforeWrite } from '../../services/domain.js';
 import { HPP_V1_COMPONENT_CODES } from '../../services/costing.js';
 import { decimal, documentTotal, money, sumMoney } from '../../services/money.js';
 import { InAppNotificationProvider } from '../../services/notifications.js';
+import { linkRequestDesign } from '../../services/design-links.js';
 import { assertOrderCanComplete } from '../../services/workflow-sync.js';
-import { validateTransition } from '../../services/status.js';
+import { availableStatuses, validateTransition } from '../../services/status.js';
 import { upsertOrderHpp } from '../../services/hpp.js';
 import { calculateQuotationItemPricing } from './pricing.js';
+import { createProductFromDesign, productionPersonnel, updateProductionAssignment } from './operations.js';
+import { listManufacturedProducts } from './catalog.js';
 import {
   listProductionWorkflows,
   listSalesWorkflows,
@@ -45,6 +48,9 @@ const hppAmountInput = z
   })
   .strict();
 const optionalId = z.string().regex(/^\d+$/).optional();
+const filterId = z.string().regex(/^[1-9]\d{0,19}$/).optional();
+const orderStatuses = availableStatuses('orders');
+const productionStatuses = availableStatuses('production_jobs');
 const workflowListInput = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(10),
@@ -73,11 +79,13 @@ const workflowListInput = z.object({
     .optional(),
   search: z.string().trim().max(150).optional(),
   customer: z.string().trim().max(150).optional(),
+  customerId: filterId,
+  qcId: filterId,
+  operatorOrQcId: filterId,
+  orderStatus: z.string().refine((status) => orderStatuses.includes(status), 'Status pesanan tidak valid.').optional(),
+  productionStatus: z.string().refine((status) => productionStatuses.includes(status), 'Status produksi tidak valid.').optional(),
   status: z.string().trim().max(60).optional(),
-  targetDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
+  targetDate: z.iso.date().optional(),
   deadline: z.enum(['OVERDUE', 'UPCOMING']).optional(),
   priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
   assigned: z.string().trim().max(150).optional(),
@@ -410,6 +418,38 @@ workflowsRouter.get('/workflows/orders', authorize('read'), async (req, res) => 
   }));
 });
 
+workflowsRouter.get('/workflows/filter-options', authorize('read'), async (req, res) => {
+  const workspaceId = req.workspace!.id;
+  const [customers, personnel] = await Promise.all([
+    prisma.customers.findMany({
+      where: { OR: [{ orders: { some: { workspace_id: workspaceId } } }, { custom_requests: { some: { workspace_id: workspaceId } } }] },
+      select: { id: true, full_name: true, customer_code: true },
+      orderBy: [{ full_name: 'asc' }, { id: 'asc' }],
+    }),
+    productionPersonnel(prisma, workspaceId),
+  ]);
+  res.json({ data: { customers, personnel, orderStatuses, productionStatuses, canAssign: hasPermission(req.workspace!.role, 'production') } });
+});
+
+workflowsRouter.get('/workflows/catalog', authorize('read'), async (req, res) => {
+  const filters = workflowListInput.pick({ page: true, pageSize: true, search: true }).parse(req.query);
+  res.json(await listManufacturedProducts(prisma, req.workspace!.id, filters, hasPermission(req.workspace!.role, 'finance')));
+});
+
+workflowsRouter.patch('/workflows/production/:id/assignment', authorize('production'), async (req, res) => {
+  const input = z.object({
+    qcId: filterId.nullable(),
+    completedQuantity: z.number().int().min(0).max(4294967295).nullable().optional(),
+  }).strict().refine((value) => Object.keys(value).length > 0).parse(req.body);
+  const context = { workspaceId: req.workspace!.id, userId: req.auth!.userId };
+  const id = parseId(req.params.id);
+  const data = await prisma.$transaction((tx) => updateProductionAssignment(tx, context, id, {
+    qcId: typeof input.qcId === 'string' ? parseId(input.qcId) : input.qcId,
+    completedQuantity: input.completedQuantity,
+  }));
+  res.json({ data });
+});
+
 workflowsRouter.get('/workflows/orders/:workflowKey', authorize('read'), async (req, res) => {
   const role = req.workspace!.role;
   res.json(
@@ -571,6 +611,7 @@ export async function convertQuotation(
     );
   }
   await audit(tx, context, 'QUOTATION_CONVERTED', 'orders', order.id, undefined, order);
+  await linkRequestDesign(tx, quote.custom_request_id, context);
   await new InAppNotificationProvider(tx).send({
     workspaceId: context.workspaceId,
     recipientUserId: context.userId,
@@ -600,49 +641,6 @@ workflowsRouter.post('/design-assets/:id/create-product', authorize('design'), a
     .parse(req.body ?? {});
   const context = { workspaceId: req.workspace!.id, userId: req.auth!.userId };
   const assetId = parseId(req.params.id);
-  const data = await prisma.$transaction(async (tx) => {
-    const asset = await tx.design_assets.findFirst({
-      where: { id: assetId, workspace_id: context.workspaceId },
-    });
-    if (!asset) throw new AppError(404, 'Design asset not found.');
-    if (!asset.object_key && !asset.external_url)
-      throw new AppError(422, 'Upload a design file or add an external URL first.');
-    const product = await tx.products.create({
-      data: {
-        workspace_id: context.workspaceId,
-        name: input.name ?? asset.file_name.replace(/\.[^.]+$/, '').slice(0, 180),
-        product_type: 'READY_MODEL',
-        status: 'DRAFT',
-        catalog_visibility: 'INTERNAL',
-        created_by_user_id: context.userId,
-        product_assets: {
-          create: {
-            source_design_asset_id: asset.id,
-            asset_type: asset.asset_type,
-            file_name: asset.file_name,
-            storage_provider: asset.storage_provider,
-            bucket_name: asset.bucket_name,
-            object_key: asset.object_key,
-            external_url: asset.external_url,
-            version_label: asset.version_label,
-            is_primary: true,
-            is_internal_only: true,
-            uploaded_by_user_id: context.userId,
-            notes: asset.notes,
-          },
-        },
-      },
-    });
-    await audit(
-      tx,
-      context,
-      'CREATED_FROM_DESIGN',
-      'products',
-      product.id,
-      { design_asset_id: asset.id },
-      product,
-    );
-    return product;
-  });
+  const data = await prisma.$transaction((tx) => createProductFromDesign(tx, assetId, input.name, context));
   res.status(201).json({ data });
 });

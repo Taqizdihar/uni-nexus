@@ -15,6 +15,10 @@ const transitions: Record<string, Record<string, string[]>> = {
   order_packaging: { PENDING: ['PACKING', 'PACKED'], PACKING: ['PENDING', 'PACKED'], PACKED: ['PENDING'] },
   ip_reviews: { NEEDS_REVIEW: ['CLEAR', 'RESTRICTED'], CLEAR: ['NEEDS_REVIEW'], RESTRICTED: ['NEEDS_REVIEW'] },
 };
+export function availableStatuses(table: string): string[] {
+  return Object.keys(transitions[table] ?? {});
+}
+
 export function validateTransition(table: string, previous: unknown, next: unknown): void {
   if (next === undefined || next === previous) return;
   const states = transitions[table];

@@ -1,0 +1,273 @@
+.calculation-page,
+.calculation-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.page-content .calculation-page > .page-heading {
+  margin-bottom: 0;
+}
+
+.page-content .calculation-page .calculation-section {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.calculation-section :is(h2, h3, p, dl, dd) {
+  margin: 0;
+}
+
+.calculation-section h2 {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.calculation-section h3 {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.calculation-section p,
+.calculation-section label {
+  line-height: 1.45;
+}
+
+.calculation-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 16px;
+  row-gap: 14px;
+  align-items: end;
+}
+
+.calculation-product-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.calculation-page .field {
+  margin: 0;
+  min-width: 0;
+}
+
+.calculation-page .field :is(input, select) {
+  width: 100%;
+}
+
+.calculation-page .field select {
+  text-overflow: ellipsis;
+}
+
+.calculation-page input[type='number'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.calculation-note {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.calculation-roll {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-secondary);
+}
+
+.calculation-roll-heading,
+.calculation-section-heading,
+.calculation-material-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.calculation-section-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.calculation-section-heading .helper-note {
+  margin-top: 4px;
+}
+
+.calculation-material-footer {
+  align-items: end;
+}
+
+.calculation-material-footer .field,
+.calculation-history-heading .field,
+.calculation-paint > .field {
+  width: min(100%, 320px);
+}
+
+.calculation-paint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 24px;
+}
+
+.calculation-paint-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.calculation-paint-options legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.calculation-paint-options label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.calculation-paint-options label:has(input:checked) {
+  border-color: var(--brand-yellow-deep);
+  background: var(--accent-tint);
+  color: var(--brand-black);
+}
+
+.calculation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.calculation-actions .button {
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+}
+
+.calculation-history-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-secondary);
+  color: var(--ink-soft);
+}
+
+.calculation-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px;
+}
+
+.calculation-metrics .metric-card {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-height: 0;
+  padding: 12px 14px;
+}
+
+.calculation-metrics .emphasized {
+  border-color: var(--brand-yellow-deep);
+  background: var(--accent-tint);
+}
+
+.calculation-metrics dt {
+  color: var(--ink-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.calculation-metrics dd {
+  font-size: clamp(16px, 3cqi, 21px);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.calculation-result-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+  align-items: start;
+}
+
+.calculation-result-grid h3 {
+  padding-bottom: 6px;
+}
+
+.calculation-chart > div,
+.calculation-result-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.calculation-result-grid :is(dt, dd) {
+  overflow-wrap: anywhere;
+}
+
+.calculation-result-grid dd {
+  font-weight: 600;
+  text-align: right;
+}
+
+.calculation-chart progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 7px;
+  accent-color: var(--brand-yellow-deep);
+}
+
+.calculation-metrics dd,
+.calculation-result-grid dd,
+.calculation-page .workbench-table {
+  font-variant-numeric: tabular-nums;
+}
+
+.calculation-page .workbench-table :is(th, td):nth-child(4),
+.calculation-page .workbench-table :is(th, td):nth-child(5),
+.calculation-page .workbench-table :is(th, td):nth-child(6) {
+  text-align: right;
+}
+
+@container workspace-content (max-width: 720px) {
+  .calculation-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .calculation-result-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container workspace-content (max-width: 430px) {
+  .calculation-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .calculation-form-actions .button {
+    flex: 1 1 140px;
+  }
+}

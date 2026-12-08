@@ -35,6 +35,9 @@ export type SalesWorkflowFilters = {
   stage?: SalesWorkflowStage;
   search?: string;
   customer?: string;
+  customerId?: string;
+  orderStatus?: string;
+  qcId?: string;
   status?: string;
   targetDate?: string;
   deadline?: 'OVERDUE' | 'UPCOMING';
@@ -48,6 +51,8 @@ export type SalesWorkflowFilters = {
 
 export type ProductionWorkflowFilters = Omit<SalesWorkflowFilters, 'stage'> & {
   tab?: ProductionWorkflowTab;
+  productionStatus?: string;
+  operatorOrQcId?: string;
 };
 
 type WorkflowCustomer = {
@@ -168,6 +173,9 @@ type ProductionJob = StatusRecord & {
   job_number?: string | null;
   priority?: string | null;
   assigned_operator_id?: bigint | null;
+  assigned_qc_id?: bigint | null;
+  assigned_qc?: Named | null;
+  completed_quantity?: number | null;
   planned_start?: Date | null;
   planned_end?: Date | null;
   actual_start?: Date | null;
@@ -304,6 +312,7 @@ const printListInclude = {
 } as const;
 const productionListInclude = {
   users: { select: userSelect },
+  assigned_qc: { select: userSelect },
   print_jobs: { orderBy: { updated_at: 'desc' as const }, include: printListInclude },
   qc_inspections: { orderBy: { created_at: 'desc' as const } },
 } as const;
@@ -362,6 +371,7 @@ const printInclude = {
 } as const;
 const productionInclude = {
   users: { select: userSelect },
+  assigned_qc: { select: userSelect },
   print_jobs: { orderBy: { updated_at: 'desc' as const }, include: printInclude },
   qc_inspections: {
     orderBy: { created_at: 'desc' as const },
@@ -573,6 +583,8 @@ export type SalesWorkflowRow = {
   stage: SalesWorkflowStage;
   stage_label: string;
   status: string;
+  order_status?: string | null;
+  assigned_qc_ids?: string[];
   priority: string | null;
   assigned: { id: string; name: string; role: 'DESIGNER' | 'OPERATOR' } | null;
   target_date: Date | null;
@@ -641,6 +653,9 @@ function toSalesWorkflow(
     stage,
     stage_label: SALES_WORKFLOW_STAGE_LABELS[stage],
     status: workflowStatus(stage, request, order, quotes, designs, jobs, prints, qcs, packaging),
+    order_status: order?.status ?? null,
+    assigned_qc_ids: [...new Set(productionJobsFor(order ? [order] : [])
+      .flatMap((job) => job.assigned_qc_id == null ? [] : [String(job.assigned_qc_id)]))],
     priority: activeJob?.priority ?? activeDesign?.priority ?? null,
     assigned: designer?.full_name
       ? { id: String(designer.id), name: designer.full_name, role: 'DESIGNER' }
@@ -715,6 +730,9 @@ export function filterSalesWorkflows(rows: SalesWorkflowRow[], filters: SalesWor
       matchesSearch &&
       (!filters.stage || row.stage === filters.stage) &&
       includesText(row.customer.full_name, filters.customer) &&
+      (!filters.customerId || row.customer.id === filters.customerId) &&
+      (!filters.orderStatus || row.order_status === filters.orderStatus) &&
+      (!filters.qcId || row.assigned_qc_ids?.includes(filters.qcId)) &&
       includesText(row.status, status) &&
       deadlineMatches(row.target_date, filters) &&
       (!filters.priority || row.priority === filters.priority) &&
@@ -1049,6 +1067,12 @@ export type ProductionWorkflowRow = {
   print_profile: string | null;
   material: string | null;
   operator: { id: string; name: string } | null;
+  qc: { id: string; name: string } | null;
+  production_status: string;
+  assignee_ids: string[];
+  completed_prints: number;
+  print_attempts: number;
+  completed_quantity: number | null;
   queue_position: number | null;
   target_date: Date | null;
   estimated_print_minutes: number | null;
@@ -1092,8 +1116,9 @@ function toProductionRow(
     order_number: order.order_number ?? null,
     request_number: order.custom_requests?.request_number ?? null,
     customer: { id: String(order.customers.id), full_name: order.customers.full_name },
-    title: item.item_name,
+    title: item.products?.name ?? item.item_name,
     status: statusOf(print) || statusOf(job),
+    production_status: statusOf(job),
     priority: job.priority ?? null,
     printer: print?.printers?.name ?? null,
     print_profile: print?.print_profiles?.name ?? null,
@@ -1104,6 +1129,14 @@ function toProductionRow(
           name: (print?.users ?? job.users)!.full_name!,
         }
       : null,
+    qc: job.assigned_qc?.full_name
+      ? { id: String(job.assigned_qc.id), name: job.assigned_qc.full_name }
+      : null,
+    assignee_ids: [job.assigned_qc_id, job.assigned_operator_id, ...job.print_jobs.map((printJob) => printJob.users?.id)]
+      .flatMap((id) => id == null ? [] : [String(id)]),
+    completed_prints: job.print_jobs.filter((printJob) => statusOf(printJob) === 'SUCCESS').length,
+    print_attempts: job.print_jobs.length,
+    completed_quantity: job.completed_quantity ?? null,
     queue_position: print?.queue_position ?? null,
     target_date: order.target_date ?? order.custom_requests?.target_date ?? null,
     estimated_print_minutes:
@@ -1166,6 +1199,8 @@ export async function listProductionWorkflows(
         (!filters.tab || row.tab === filters.tab) &&
         includesText(row.customer.full_name, filters.customer) &&
         includesText(row.status, filters.status) &&
+        (!filters.productionStatus || row.production_status === filters.productionStatus) &&
+        (!filters.operatorOrQcId || row.assignee_ids.includes(filters.operatorOrQcId)) &&
         deadlineMatches(row.target_date, filters) &&
         (!filters.priority || row.priority === filters.priority) &&
         includesText(row.operator?.name, filters.assigned) &&

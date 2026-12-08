@@ -1,16 +1,24 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
-import { hasPermission, parseId } from '../../middleware/auth.js';
+import { authorize, hasPermission, parseId } from '../../middleware/auth.js';
 import { audit } from '../../services/audit.js';
+import { linkDesignAsset } from '../../services/design-links.js';
 import { LocalStorageService, validateUpload } from '../../services/storage.js';
+import { definition } from '../resources/repository.js';
+import { save } from '../resources/service.js';
 
 export const filesRouter = Router();
 const storage = new LocalStorageService(env.LOCAL_STORAGE_PATH);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: env.MAX_UPLOAD_SIZE, files: 1, fields: 8, fieldSize: 2048 } });
+const designAssetUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: env.MAX_UPLOAD_SIZE, files: 1, fields: 1, fieldSize: 128 * 1024 },
+});
 type Resource = 'request-files' | 'design-assets' | 'product-assets' | 'product-images';
 function resourceName(value: unknown): Resource {
   if (!['request-files', 'design-assets', 'product-assets', 'product-images'].includes(String(value))) throw new AppError(404, 'File resource not found.');
@@ -24,6 +32,28 @@ async function findFile(db: Prisma.TransactionClient, resource: Resource, id: bi
     case 'product-images': return db.product_images.findFirst({ where: { id, products: { workspace_id: workspaceId } } });
   }
 }
+filesRouter.post('/design-assets', authorize('design'), designAssetUpload.single('file'), async (req, res) => {
+  if (!req.file) throw new AppError(422, 'Pilih berkas desain untuk diunggah.');
+  const { metadata } = z.object({ metadata: z.string() }).strict().parse(req.body);
+  let fields: unknown;
+  try {
+    fields = JSON.parse(metadata);
+  } catch {
+    throw new AppError(400, 'Data aset desain tidak valid.', 'INVALID_JSON');
+  }
+  const context = { workspaceId: req.workspace!.id, userId: req.auth!.userId, role: req.workspace!.role };
+  const validated = validateUpload(req.file, env.MAX_UPLOAD_SIZE);
+  const stored = await storage.save(context.workspaceId, req.file.buffer);
+  const row = await save(definition('design-assets'), fields, context, undefined, {
+    ...validated,
+    ...stored,
+  }).catch(async (error: unknown) => {
+    await storage.remove(stored.key);
+    throw error;
+  });
+  res.status(201).json({ data: row });
+});
+
 filesRouter.post('/:resource/:id', (req, _res, next) => {
   const resource = resourceName(req.params.resource);
   const permission = resource === 'product-images' ? 'sales' : 'design';
@@ -51,6 +81,7 @@ filesRouter.post('/:resource/:id', (req, _res, next) => {
         case 'product-images': updated = await tx.product_images.update({ where: { id: recordId }, data: common }); break;
       }
       await audit(tx, context, 'FILE_UPLOADED', resource.replaceAll('-', '_'), recordId, old, updated);
+      if (resource === 'design-assets') await linkDesignAsset(tx, recordId, context);
       return updated;
     });
     res.json({ data: { id: record.id.toString(), file_name: validated.filename, size: stored.size, mime_type: validated.mime, download_url: `/api/v1/files/${resource}/${record.id.toString()}/download` } });

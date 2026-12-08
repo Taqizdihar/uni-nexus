@@ -1,83 +1,58 @@
-import { useEffect } from 'react';
-import { CornerDownLeft } from 'lucide-react';
+import { lazy, Suspense, useEffect } from 'react';
+import { ArrowRight } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import studioDarkLogo from '../assets/branding/logos/uni-inside-studio/Uni-Inside Studio Dark Mode.png';
 import craftDarkLogo from '../assets/branding/logos/uni-inside-craft/Uni-Inside Craft Dark Mode 2.png';
+import brandMark from '../assets/branding/logos/uni-nexus/UNI-NEXUS Single Logo.png';
 import { AnimatedBrandText } from '../components/public/animated-brand-text';
-import FloatingLines from '../components/public/floating-lines';
+
+const FloatingLines = lazy(() => import('../components/public/floating-lines'));
+const lineColors = ['#FAD02C', '#FFF7CC', '#FFFFFF'];
+const lineCounts = [10, 15, 20];
+const lineDistances = [8, 6, 4];
 
 export function Landing() {
   const navigate = useNavigate();
-
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Enter') navigate('/login');
+    const enter = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' && event.target === document.body) navigate('/login');
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', enter);
+    return () => window.removeEventListener('keydown', enter);
   }, [navigate]);
 
   return (
-    <div className="nexus-public min-h-screen dark-theme flex flex-col relative overflow-hidden">
-      <div className="absolute inset-0" style={{ zIndex: 0, opacity: 0.35 }}>
-        <FloatingLines
-          linesGradient={['#FAD02C', '#FFF7CC', '#FFFFFF']}
-          enabledWaves={['top', 'middle', 'bottom']}
-          lineCount={[10, 15, 20]}
-          lineDistance={[8, 6, 4]}
-          bendRadius={5}
-          bendStrength={-0.5}
-          interactive
-          parallax
-          mixBlendMode="screen"
-        />
+    <div className="nexus-public public-workspace">
+      <div className="public-workspace-motion" aria-hidden="true">
+        <Suspense fallback={null}>
+          <FloatingLines
+            linesGradient={lineColors}
+            lineCount={lineCounts}
+            lineDistance={lineDistances}
+          />
+        </Suspense>
       </div>
-
-      <header className="px-6 md:px-10 py-6 flex items-center justify-between relative z-10">
-        <div className="flex items-center gap-4 md:gap-6">
-          <img src={studioDarkLogo} alt="Uni-Inside Studio Logo" className="h-10 md:h-12 w-auto object-contain transition-transform hover:scale-105" />
-          <img src={craftDarkLogo} alt="Uni-Inside Craft Logo" className="h-10 md:h-12 w-auto object-contain transition-transform hover:scale-105" />
+      <header>
+        <div className="public-brand-partners">
+          <img src={studioDarkLogo} alt="Uni-Inside Studio" />
+          <img src={craftDarkLogo} alt="Uni-Inside Craft" />
         </div>
-        <Link to="/signup" className="text-sm font-medium text-white hover:text-white transition-colors uppercase tracking-wider">
+        <Link to="/signup" className="public-signup">
           Daftar
         </Link>
       </header>
-
-      <main className="flex-1 flex flex-col items-center justify-center relative z-10 px-6 text-center">
-        <div className="space-y-6 max-w-4xl nexus-landing-copy">
-          <p className="tracking-wide text-[1.3125rem] font-semibold italic">
-            <span className="text-white">"From nexus,</span>{' '}
-            <span className="text-gray-300">cometh order,</span>{' '}
-            <span className="text-[var(--nexus-yellow)]">and thus, opus."</span>
-          </p>
-
-          <h1 className="text-6xl md:text-8xl nexus-brand-font tracking-tight text-white glow-text">
-            <AnimatedBrandText text="UNI-NEXUS" />
-          </h1>
-
-          <div className="text-2xl md:text-3xl font-bold tracking-wide space-x-4">
-            <span className="text-white">Nexus.</span>
-            <span className="text-gray-300">Ordo.</span>
-            <span className="text-[var(--nexus-yellow)]">Opus.</span>
-          </div>
-
-          <p className="nexus-landing-description text-white max-w-2xl mx-auto pt-8 text-lg font-light leading-relaxed">
-            Sistem terpusat untuk pengelolaan operasional dan keuangan Uni-Inside Studio.
-            Menghubungkan proses produksi 3D dan layanan kreatif dalam satu ekosistem terpadu.
-          </p>
-
-          <div className="pt-12 flex flex-col sm:flex-row items-center justify-center gap-6">
-            <Link to="/login" className="nexus-landing-cta inline-flex items-center justify-center rounded-full group px-8 py-3 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--nexus-yellow)] bg-[var(--nexus-yellow)] text-black hover:bg-[var(--nexus-yellow-deep)] hover:shadow-[0_0_20px_rgba(255,212,59,0.3)]">
-              <CornerDownLeft className="mr-2 w-4 h-4" />
-              Tekan Enter untuk Masuk
-            </Link>
-          </div>
-        </div>
+      <main>
+        <img className="public-workspace-mark" src={brandMark} width="72" height="72" alt="" />
+        <h1 aria-label="UNI-NEXUS">
+          <AnimatedBrandText glow={false} />
+        </h1>
+        <p>Ruang kerja internal Uni-Inside untuk mengelola pesanan, produksi 3D, dan biaya.</p>
+        <Link to="/login" className="button primary">
+          Masuk ke Workspace
+          <ArrowRight size={17} aria-hidden />
+        </Link>
       </main>
-
-      <footer className="py-8 text-center text-xs text-white relative z-10 tracking-wider">
-        © {new Date().getFullYear()} UNI-INSIDE STUDIO. HAK CIPTA DILINDUNGI.
-      </footer>
+      <footer>© {new Date().getFullYear()} Uni-Inside Studio</footer>
     </div>
   );
 }

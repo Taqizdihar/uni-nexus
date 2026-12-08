@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
+import { AppError } from '../../lib/errors.js';
 import { authorize, parseId, requireAuth, requireWorkspace } from '../../middleware/auth.js';
 import { emailSchema } from '../auth/validation.js';
 import { listWorkspaces, safeUserSelect } from '../auth/service.js';
@@ -13,6 +14,14 @@ import {
 } from './service.js';
 
 export const workspaceRouter = Router();
+const activeWorkspaceUsers = (workspaceId: bigint) => ({
+  is_active: true,
+  account_status: 'ACTIVE',
+  workspace_members: {
+    some: { workspace_id: workspaceId, membership_status: 'ACTIVE', roles: { is_active: true } },
+  },
+});
+
 workspaceRouter.use(requireAuth);
 workspaceRouter.get('/workspaces', async (request, response) => {
   response.json({ data: await listWorkspaces(request.auth!.userId) });
@@ -27,11 +36,7 @@ workspaceRouter.get('/users', requireWorkspace, authorize('read'), async (reques
     })
     .parse(request.query);
   const where = {
-    is_active: true,
-    account_status: 'ACTIVE',
-    workspace_members: {
-      some: { workspace_id: request.workspace!.id, membership_status: 'ACTIVE' },
-    },
+    ...activeWorkspaceUsers(request.workspace!.id),
     ...(query.search
       ? { OR: [{ full_name: { contains: query.search } }, { email: { contains: query.search } }] }
       : {}),
@@ -55,6 +60,15 @@ workspaceRouter.get('/users', requireWorkspace, authorize('read'), async (reques
       totalPages: Math.ceil(total / query.pageSize),
     },
   });
+});
+
+workspaceRouter.get('/users/:id', requireWorkspace, authorize('read'), async (request, response) => {
+  const user = await prisma.users.findFirst({
+    where: { id: parseId(request.params.id), ...activeWorkspaceUsers(request.workspace!.id) },
+    select: { id: true, full_name: true },
+  });
+  if (!user) throw new AppError(404, 'Anggota aktif tidak ditemukan di workspace ini.', 'NOT_FOUND');
+  response.json({ data: user });
 });
 
 workspaceRouter.use('/workspaces/:workspaceId', requireWorkspace, authorize('settings'));

@@ -77,6 +77,11 @@ type ProductionRow = {
   print_profile: string | null;
   material: string | null;
   operator: { id: string; name: string } | null;
+  qc: { id: string; name: string } | null;
+  production_status: string;
+  completed_prints: number;
+  print_attempts: number;
+  completed_quantity: number | null;
   queue_position: number | null;
   target_date: string | null;
   estimated_print_minutes: number | null;
@@ -284,21 +289,29 @@ function queryString(
   return next;
 }
 
-const SALES_FILTER_KEYS = [
-  'search',
-  'customer',
-  'status',
-  'assigned',
-  'targetDate',
-  'deadline',
-  'priority',
-  'source',
-  'paymentStatus',
-] as const;
-function hasActiveSalesFilter(params: URLSearchParams, stage: string) {
-  return stage !== 'ALL' || SALES_FILTER_KEYS.some((key) => Boolean(params.get(key)?.trim()));
+const salesFilters = ['customerId', 'orderStatus', 'qcId', 'targetDate'];
+const productionFilters = ['productionStatus', 'operatorOrQcId', 'targetDate'];
+type WorkflowOptions = {
+  customers: Array<{ id: string; full_name: string; customer_code: string | null }>;
+  personnel: Array<{ id: string; full_name: string }>;
+  orderStatuses: string[];
+  productionStatuses: string[];
+  canAssign: boolean;
+};
+
+function useWorkflowOptions(workspace: string) {
+  return useQuery({ queryKey: ['workflow-options', workspace], queryFn: async () =>
+    (await api<Envelope<WorkflowOptions>>('/workflows/filter-options', { workspace })).data });
 }
 
+function queueParams(params: URLSearchParams, tab: 'stage' | 'tab', keys: string[]) {
+  const result = new URLSearchParams();
+  for (const key of [tab, ...keys]) {
+    const value = params.get(key);
+    if (value && value !== 'ALL') result.set(key, value);
+  }
+  return result;
+}
 function WorkflowTabs({
   active,
   counts,
@@ -326,151 +339,47 @@ function WorkflowTabs({
   );
 }
 
-function FilterBar({
-  params,
-  setParams,
-  production = false,
-}: {
+function FilterBar({ params, setParams, options, production = false }: {
   params: URLSearchParams;
   setParams: (next: URLSearchParams) => void;
+  options: ReturnType<typeof useWorkflowOptions>;
   production?: boolean;
 }) {
+  const tab = production ? 'tab' : 'stage';
   const change = (key: string, value: string) =>
-    setParams(queryString(params, { [key]: value, page: '1' }));
+    setParams(queryString(queueParams(params, tab, production ? productionFilters : salesFilters), { [key]: value }));
+  const statusKey = production ? 'productionStatus' : 'orderStatus';
+  const personKey = production ? 'operatorOrQcId' : 'qcId';
   return (
-    <div className="workflow-filter-bar panel">
-      <label className="workflow-search">
-        <span className="sr-only">Cari</span>
-        <input
-          value={params.get('search') || ''}
-          placeholder={
-            production ? 'Cari job, pesanan, pelanggan…' : 'Cari nomor, pesanan, atau pelanggan…'
-          }
-          onChange={(event) => change('search', event.target.value)}
-        />
-      </label>
-      <label>
-        <span>Pelanggan</span>
-        <input
-          value={params.get('customer') || ''}
-          placeholder="Nama pelanggan"
-          onChange={(event) => change('customer', event.target.value)}
-        />
-      </label>
-      <label>
-        <span>Status</span>
-        <input
-          value={params.get('status') || ''}
-          placeholder="Contoh: Sedang Dicetak"
-          onChange={(event) => change('status', event.target.value)}
-        />
-      </label>
-      <label>
-        <span>Ditugaskan</span>
-        <input
-          value={params.get('assigned') || ''}
-          placeholder="Nama designer/operator"
-          onChange={(event) => change('assigned', event.target.value)}
-        />
-      </label>
-      <label>
-        <span>Tanggal target</span>
-        <input
-          type="date"
-          value={params.get('targetDate') || ''}
-          onChange={(event) => change('targetDate', event.target.value)}
-        />
-      </label>
-      <label>
-        <span>Batas waktu</span>
-        <select
-          value={params.get('deadline') || ''}
-          onChange={(event) => change('deadline', event.target.value)}
-        >
-          <option value="">Semua</option>
-          <option value="OVERDUE">Terlambat</option>
-          <option value="UPCOMING">7 hari ke depan</option>
+    <div className={production ? 'workflow-filter-bar panel production-filters' : 'workflow-filter-bar panel'}>
+      {!production && <label><span>Nama Pelanggan</span>
+        <select value={params.get('customerId') ?? ''} onChange={(event) => change('customerId', event.target.value)} disabled={!options.data}>
+          <option value=''>Semua pelanggan</option>
+          {options.data?.customers.map((customer) => <option key={customer.id} value={customer.id}>
+            {customer.full_name}{customer.customer_code ? ' \u00b7 ' + customer.customer_code : ''}
+          </option>)}
+        </select>
+      </label>}
+      <label><span>{production ? 'Status Produksi' : 'Status'}</span>
+        <select value={params.get(statusKey) ?? ''} onChange={(event) => change(statusKey, event.target.value)} disabled={!options.data}>
+          <option value=''>Semua status</option>
+          {(production ? options.data?.productionStatuses : options.data?.orderStatuses)?.map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}
         </select>
       </label>
-      <label>
-        <span>Prioritas</span>
-        <select
-          value={params.get('priority') || ''}
-          onChange={(event) => change('priority', event.target.value)}
-        >
-          <option value="">Semua</option>
-            {['LOW', 'NORMAL', 'HIGH', 'URGENT'].map((value) => (
-            <option key={value} value={value}>{priorityLabel(value)}</option>
-          ))}
+      <label><span>{production ? 'Operator / QC yang Ditugaskan' : 'QC yang Ditugaskan'}</span>
+        <select value={params.get(personKey) ?? ''} onChange={(event) => change(personKey, event.target.value)} disabled={!options.data}>
+          <option value=''>Semua petugas</option>
+          {options.data?.personnel.map((person) => <option key={person.id} value={person.id}>{person.full_name}</option>)}
         </select>
       </label>
-      <label>
-        <span>Sumber</span>
-        <select
-          value={params.get('source') || ''}
-          onChange={(event) => change('source', event.target.value)}
-        >
-          <option value="">Semua</option>
-          {[
-            'CUSTOMER_APP',
-            'WHATSAPP',
-            'SHOPEE',
-            'TOKOPEDIA',
-            'TIKTOK_SHOP',
-            'SHOPIFY',
-            'OFFLINE',
-            'OTHER',
-          ].map((value) => (
-            <option key={value} value={value}>{sourceLabel(value)}</option>
-          ))}
-        </select>
+      <label><span>Tanggal Target</span>
+        <input type='date' value={params.get('targetDate') ?? ''} onChange={(event) => change('targetDate', event.target.value)} />
       </label>
-      {!production && (
-        <label>
-          <span>Pembayaran</span>
-          <select
-            value={params.get('paymentStatus') || ''}
-            onChange={(event) => change('paymentStatus', event.target.value)}
-          >
-            <option value="">Semua</option>
-            {['UNPAID', 'PARTIAL', 'PAID', 'REFUNDED'].map((value) => (
-              <option key={value} value={value}>{paymentStatusLabel(value)}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      <label>
-        <span>Urutkan</span>
-        <select
-          value={params.get('sort') || 'updated_at'}
-          onChange={(event) => change('sort', event.target.value)}
-        >
-          <option value="updated_at">Terakhir diperbarui</option>
-          <option value="target_date">Tanggal target</option>
-          {!production && <option value="value">Nilai pesanan</option>}
-        </select>
-      </label>
-      <label>
-        <span>Urutan</span>
-        <select
-          value={params.get('direction') || 'desc'}
-          onChange={(event) => change('direction', event.target.value)}
-        >
-          <option value="desc">Terbaru / tertinggi</option>
-          <option value="asc">Terlama / terendah</option>
-        </select>
-      </label>
-      <button
-        className="button secondary small"
-        type="button"
-        onClick={() => setParams(queryString(new URLSearchParams(), { page: '1' }))}
-      >
-        Reset Filter
-      </button>
+      <button className='button secondary small' type='button' onClick={() => setParams(queueParams(params, tab, []))}>Atur Ulang Filter</button>
+      {options.isError && <div className='workflow-filter-error'><ErrorState error={options.error} retry={() => void options.refetch()} /></div>}
     </div>
   );
 }
-
 function Pagination({
   meta,
   params,
@@ -557,7 +466,7 @@ function SalesRows({ rows, meta }: { rows: WorkflowRow[]; meta: ListMeta }) {
             </small>
           </div>
           <div>
-            <span className="workflow-label">Deadline</span>
+            <span className="workflow-label">Tanggal Target</span>
             <strong className={deadlineClass(row.target_date)}>
               {formatDate(row.target_date)}
             </strong>
@@ -586,19 +495,19 @@ export function SalesWorkflowWorkspace() {
   const { workspace } = useAuth();
   const [params, setParams] = useSearchParams();
   const active = params.get('stage') || 'ALL';
-  const queryParams = queryString(params, { stage: active === 'ALL' ? null : active });
+  const queryParams = queueParams(params, 'stage', [...salesFilters, 'page']);
+  const options = useWorkflowOptions(workspace!.id);
   const query = useQuery({
     queryKey: ['sales-workflows', workspace!.id, queryParams.toString()],
     queryFn: () => api<SalesList>(`/workflows/orders?${queryParams}`, { workspace: workspace!.id }),
   });
   const setWorkflowParams = (next: URLSearchParams) => setParams(next);
   const empty = stageEmpty[active] ?? stageEmpty.ALL!;
-  const filtered = hasActiveSalesFilter(params, active);
+  const filtered = salesFilters.some((key) => Boolean(params.get(key)));
   const emptyTitle = filtered ? 'Tidak ada pesanan yang sesuai dengan filter.' : empty.title;
   const emptyDescription = filtered
     ? 'Atur ulang filter untuk melihat pesanan lainnya.'
     : empty.description;
-  const resetFilters = () => setParams(queryString(new URLSearchParams(), { page: '1' }));
   return (
     <>
       <PageHeader
@@ -619,7 +528,7 @@ export function SalesWorkflowWorkspace() {
           setParams(queryString(params, { stage: stage === 'ALL' ? null : stage, page: '1' }))
         }
       />
-      <FilterBar params={params} setParams={setWorkflowParams} />
+      <FilterBar params={params} setParams={setWorkflowParams} options={options} />
       {query.isPending ? (
         <Spinner label="Memuat alur pesanan…" />
       ) : query.isError ? (
@@ -633,18 +542,7 @@ export function SalesWorkflowWorkspace() {
         <EmptyState
           title={emptyTitle}
           description={emptyDescription}
-          action={
-            filtered ? (
-              <button className="button secondary small" type="button" onClick={resetFilters}>
-                Reset Filter
-              </button>
-            ) : (
-              <Link className="button primary small" to="/app/requests/new">
-                <Plus size={15} />
-                Permintaan Baru
-              </Link>
-            )
-          }
+
         />
           ) : (
           <>
@@ -664,20 +562,20 @@ function ProductionRows({ rows }: { rows: ProductionRow[] }) {
       {rows.map((row) => (
         <Link to={`/app/pesanan/${row.workflow_key}`} className="workflow-row" key={row.id}>
           <div className="workflow-identity">
-            <strong>{row.print_job_number || row.job_number || 'Job Produksi'}</strong>
+            <strong>{row.job_number || 'Produksi #' + row.id}</strong>
             <span>{row.title}</span>
             <small>
               {row.order_number || row.request_number || 'Pesanan'} · {row.customer.full_name}
             </small>
           </div>
           <div>
-            <span className="workflow-label">Cetak</span>
-            <Badge value={row.status} />
+            <span className="workflow-label">Status Produksi</span>
+            <Badge value={row.production_status} />
             <small>{row.printer || 'Printer belum dipilih'}</small>
           </div>
           <div>
-            <span className="workflow-label">Antrean</span>
-            <strong>{row.queue_position ? `#${row.queue_position}` : 'Belum diantrekan'}</strong>
+            <span className="workflow-label">Progres Cetak</span>
+            <strong>{row.print_attempts > 0 ? row.completed_prints + " / " + row.print_attempts + " percobaan berhasil" : row.queue_position ? `#${row.queue_position}` : 'Belum diantrekan'}</strong>
             <small>{row.print_profile || 'Profil belum dipilih'}</small>
           </div>
           <div>
@@ -692,8 +590,10 @@ function ProductionRows({ rows }: { rows: ProductionRow[] }) {
             </small>
           </div>
           <div>
-            <span className="workflow-label">Penanggung jawab</span>
-            <strong>{row.operator?.name || 'Belum ditugaskan'}</strong>
+            <span className="workflow-label">Operator / QC</span>
+            <strong>{row.operator?.name || 'Operator belum ditugaskan'}</strong>
+            <small>QC: {row.qc?.name || 'Belum ditugaskan'}</small>
+            {row.completed_quantity != null && <small>{row.completed_quantity} unit layak</small>}
             <small>
               {row.attention_reason
                 ? `Perhatian: ${titleCase(row.attention_reason)}`
@@ -714,7 +614,8 @@ export function ProductionWorkflowWorkspace() {
   const { workspace } = useAuth();
   const [params, setParams] = useSearchParams();
   const active = params.get('tab') || 'ALL';
-  const queryParams = queryString(params, { tab: active === 'ALL' ? null : active });
+  const queryParams = queueParams(params, 'tab', [...productionFilters, 'page']);
+  const options = useWorkflowOptions(workspace!.id);
   const query = useQuery({
     queryKey: ['production-workflows', workspace!.id, queryParams.toString()],
     queryFn: () =>
@@ -744,7 +645,7 @@ export function ProductionWorkflowWorkspace() {
           </button>
         ))}
       </div>
-      <FilterBar params={params} setParams={setParams} production />
+      <FilterBar params={params} setParams={setParams} options={options} production />
       {query.isPending ? (
         <Spinner label="Memuat pekerjaan produksi…" />
       ) : query.isError ? (
@@ -1217,7 +1118,7 @@ function ContextualActions({ detail }: { detail: Detail }) {
         to={`/app/design-tasks/new?custom_request_id=${requestId}`}
       >
         <Palette size={15} />
-        Tugaskan Designer
+        Ajukan Tugas Desain
       </Link>,
     );
     links.push(
@@ -1595,6 +1496,42 @@ function Section({
   );
 }
 
+function ProductionAssignment({ job }: { job: Record<string, unknown> }) {
+  const { workspace } = useAuth();
+  const workspaceId = workspace!.id;
+  const options = useWorkflowOptions(workspaceId);
+  const toast = useToast();
+  const client = useQueryClient();
+  const [qcId, setQcId] = useState(String(job.assigned_qc_id ?? ''));
+  const [quantity, setQuantity] = useState(String(job.completed_quantity ?? ''));
+  const canEnterQuantity = ['QC', 'PACKAGING', 'COMPLETED'].includes(String(job.status));
+  const save = useMutation({
+    mutationFn: () => api('/workflows/production/' + String(job.id) + '/assignment', {
+      workspace: workspaceId, method: 'PATCH',
+      body: body({ qcId: qcId || null, ...(canEnterQuantity ? { completedQuantity: quantity === '' ? null : Number(quantity) } : {}) }),
+    }),
+    onSuccess: async () => {
+      await Promise.all(['sales-workflow', 'sales-workflows', 'production-workflows', 'production-catalog'].map(
+        (key) => client.invalidateQueries({ queryKey: [key, workspaceId] }),
+      ));
+      toast('Penugasan produksi disimpan.');
+    },
+    onError: (error) => toast(message(error), true),
+  });
+  if (!options.data?.canAssign) return null;
+  return <form className="workflow-assignment" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+    <label className="field"><span>Petugas QC</span><select value={qcId} onChange={(event) => setQcId(event.target.value)}>
+      <option value="">Belum ditugaskan</option>
+      {qcId && !options.data.personnel.some((person) => person.id === qcId) && <option value={qcId} disabled>Petugas sudah tidak aktif</option>}
+      {options.data.personnel.map((person) => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+    </select></label>
+    {canEnterQuantity && <label className="field"><span>Jumlah Unit Layak</span>
+      <input type="number" min="0" max="4294967295" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+    </label>}
+    <button className="button secondary small" disabled={save.isPending}>Simpan Penugasan</button>
+  </form>;
+}
+
 export function SalesWorkflowDetail() {
   const { workspace } = useAuth();
   const { workflowKey = '' } = useParams();
@@ -1819,6 +1756,7 @@ export function SalesWorkflowDetail() {
                     {(job.users as { full_name?: string } | undefined)?.full_name ||
                       'Operator belum ditugaskan'}
                   </span>
+                  <ProductionAssignment key={String(job.assigned_qc_id) + ':' + String(job.completed_quantity)} job={job} />
                   {(job.print_jobs as Array<Record<string, unknown>> | undefined)?.map((print) => (
                     <div className="print-attempt" key={String(print.id)}>
                       <Printer size={15} />

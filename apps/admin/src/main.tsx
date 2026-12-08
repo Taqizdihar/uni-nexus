@@ -1,9 +1,9 @@
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './lib/auth';
-import { ToastProvider } from './components/ui';
+import { Spinner, ToastProvider } from './components/ui';
 import { Shell } from './components/shell';
 import { AuthPage } from './pages/auth';
 import { AccountStatusPage } from './pages/account-status';
@@ -12,11 +12,15 @@ import { Dashboard } from './pages/dashboard';
 import { Notifications } from './pages/notifications';
 import { Settings } from './pages/settings';
 import { Profile } from './pages/profile';
-import { Team } from './pages/team';
 import { UserManagement } from './pages/user-management';
 import { ResourcePage } from './pages/resources';
 import { ProductionWorkflowWorkspace, SalesWorkflowDetail, SalesWorkflowWorkspace } from './pages/workflows';
 import './styles/global.css';
+import './styles/workspace.css';
+
+const ProductCatalog = lazy(() => import('./pages/catalog').then(({ ProductCatalog }) => ({ default: ProductCatalog })));
+const Calculations = lazy(() => import('./pages/calculations').then(({ Calculations }) => ({ default: Calculations })));
+const Generate3d = lazy(() => import('./pages/generate-3d').then(({ Generate3d }) => ({ default: Generate3d })));
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -39,11 +43,14 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="pesanan" element={<SalesWorkflowWorkspace />} />
                 <Route path="pesanan/:workflowKey" element={<SalesWorkflowDetail />} />
                 <Route path="produksi" element={<ProductionWorkflowWorkspace />} />
+                <Route path="products" element={<Suspense fallback={<Spinner />}><ProductCatalog /></Suspense>} />
+                <Route path="kalkulasi" element={<Suspense fallback={<Spinner />}><Calculations /></Suspense>} />
+                <Route path="generate-3d" element={<Suspense fallback={<Spinner />}><Generate3d /></Suspense>} />
+                <Route path="costing" element={<Navigate to="/app/kalkulasi" replace />} />
                 <Route path="notifications" element={<Notifications />} />
                 <Route path="settings" element={<Settings />} />
                 <Route path="profile" element={<Profile />} />
-                <Route path="team" element={<Team mode="list" />} />
-                <Route path="team/:userId" element={<Team mode="detail" />} />
+                <Route path="team/*" element={<Navigate to="/app/dashboard" replace />} />
                 <Route path="user-management" element={<UserManagement />} />
                 <Route path=":resource" element={<ResourcePage mode="list" />} />
                 <Route path=":resource/new" element={<ResourcePage mode="new" />} />

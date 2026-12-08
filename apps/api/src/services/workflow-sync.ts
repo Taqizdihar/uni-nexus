@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { AppError } from '../lib/errors.js';
 import { audit, type WorkspaceContext } from './audit.js';
 import { validateTransition } from './status.js';
+import { activateManufacturedProduct } from './catalog-eligibility.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -68,6 +69,7 @@ async function updateProductionStatus(
     job,
     updated,
   );
+  if (nextStatus === 'COMPLETED') await activateManufacturedProduct(tx, job.id, context);
   return updated;
 }
 
@@ -207,6 +209,7 @@ export async function syncProductionWorkflow(
       });
       if (order?.status === 'CONFIRMED') await updateOrderStatus(tx, order.id, 'IN_PRODUCTION', context);
     }
+    if (job?.status === 'COMPLETED') await activateManufacturedProduct(tx, job.id, context);
     return;
   }
 

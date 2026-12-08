@@ -26,6 +26,7 @@
                          "helmet":  "latest",
                          "jsonwebtoken":  "latest",
                          "multer":  "latest",
+                         "three":  "^0.186.0",
                          "zod":  "latest"
                      },
     "devDependencies":  {
@@ -36,6 +37,7 @@
                             "@types/jsonwebtoken":  "latest",
                             "@types/multer":  "latest",
                             "@types/supertest":  "latest",
+                            "@types/three":  "^0.186.0",
                             "prisma":  "7.10.0",
                             "supertest":  "latest",
                             "tsx":  "latest"

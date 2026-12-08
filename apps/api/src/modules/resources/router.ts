@@ -9,8 +9,10 @@ import { list,detail,save } from './service.js';
 import { printerRouter } from '../printers/router.js';
 import { dashboardRouter } from '../dashboard/router.js';
 import { costingRouter } from '../costing/router.js';
+import { calculationRouter } from '../costing/calculation-router.js';
 import { workflowsRouter } from '../workflows/router.js';
 import { filesRouter } from '../files/router.js';
+import { generationRouter } from '../generation/router.js';
 import { audit } from '../../services/audit.js';
 
 export const domainRouter=Router();
@@ -18,7 +20,9 @@ domainRouter.use(requireAuth,requireWorkspace);
 domainRouter.get('/meta',(_req,res)=>{res.json({data:resources});});
 domainRouter.use('/dashboard',dashboardRouter);
 domainRouter.use('/costs',costingRouter);
+domainRouter.use('/calculations',calculationRouter);
 domainRouter.use('/files',filesRouter);
+domainRouter.use('/generation',generationRouter);
 domainRouter.use('/printers',printerRouter);
 domainRouter.use(workflowsRouter);
 domainRouter.post('/notifications/read-all',async(req,res)=>{
@@ -54,7 +58,12 @@ domainRouter.get('/:resource/:id',async(req,res,next)=>{
 for(const method of ['post','patch'] as const){
   domainRouter[method](method==='post'?'/:resource':'/:resource/:id',async(req,res,next)=>{
     const resource=definition(String(req.params.resource));
-    authorize(resource.permission)(req,res,async error=>{
+    let permission = resource.permission;
+    if (method === 'post' && resource.table === 'custom_requests') permission = 'create_custom_request';
+    if (resource.table === 'design_tasks') {
+      permission = method === 'post' ? 'create_design_task' : 'read';
+    }
+    authorize(permission)(req,res,async error=>{
       if(error){next(error);return;}
       try{
         const row=await save(resource,req.body,{workspaceId:req.workspace!.id,userId:req.auth!.userId,role:req.workspace!.role},method==='patch'?BigInt(identifier.parse('id' in req.params ? req.params.id : undefined)):undefined);

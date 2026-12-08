@@ -128,6 +128,68 @@ model customers {
   @@index([phone], map: "idx_customers_phone")
 }
 
+model cost_calculations {
+  id              BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  workspace_id    BigInt              @db.UnsignedBigInt
+  product_id      BigInt?             @db.UnsignedBigInt
+  generation_id   BigInt?             @db.UnsignedBigInt
+  created_by_id   BigInt?             @db.UnsignedBigInt
+  name            String              @db.VarChar(180)
+  input_snapshot  Json
+  result_snapshot Json
+  created_at      DateTime            @default(now()) @db.DateTime(0)
+  workspaces      workspaces          @relation(fields: [workspace_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_cost_calculations_workspace")
+  products        products?           @relation(fields: [product_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_cost_calculations_product")
+  generation      ai_generation_jobs? @relation(fields: [generation_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_cost_calculations_generation")
+  users           users?              @relation(fields: [created_by_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_cost_calculations_user")
+
+  @@index([workspace_id, created_at, id], map: "idx_cost_calculations_workspace_date")
+  @@index([product_id], map: "idx_cost_calculations_product")
+  @@index([generation_id], map: "idx_cost_calculations_generation")
+  @@index([created_by_id], map: "idx_cost_calculations_user")
+}
+
+model ai_generation_jobs {
+  id                 BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  workspace_id       BigInt              @db.UnsignedBigInt
+  created_by_id      BigInt?             @db.UnsignedBigInt
+  order_id           BigInt?             @db.UnsignedBigInt
+  design_asset_id    BigInt?             @unique(map: "uq_ai_generation_design_asset") @db.UnsignedBigInt
+  product_id         BigInt?             @db.UnsignedBigInt
+  name               String              @db.VarChar(180)
+  provider           String              @db.VarChar(30)
+  provider_job_id    String?             @db.VarChar(190)
+  dedupe_key         String              @db.Char(64)
+  status             String              @default("WAITING") @db.VarChar(24)
+  options            Json
+  image_key          String?             @db.VarChar(120)
+  image_mime         String?             @db.VarChar(30)
+  model_key          String?             @db.VarChar(120)
+  model_size         Int?                @db.UnsignedInt
+  mesh_report        Json?
+  error              String?             @db.VarChar(500)
+  retryable          Boolean             @default(false)
+  reserved_credits   Int                 @default(0) @db.UnsignedInt
+  attempts           Int                 @default(0) @db.UnsignedInt
+  provider_started_at DateTime?          @db.DateTime(0)
+  next_check_at      DateTime            @default(now()) @db.DateTime(0)
+  created_at         DateTime            @default(now()) @db.DateTime(0)
+  updated_at         DateTime            @default(now()) @db.DateTime(0)
+  workspaces         workspaces          @relation(fields: [workspace_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_ai_generation_workspace")
+  users              users?              @relation(fields: [created_by_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ai_generation_user")
+  orders             orders?             @relation(fields: [order_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ai_generation_order")
+  design_assets      design_assets?      @relation(fields: [design_asset_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ai_generation_design_asset")
+  products           products?           @relation(fields: [product_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_ai_generation_product")
+  cost_calculations  cost_calculations[]
+
+  @@unique([workspace_id, dedupe_key], map: "uq_ai_generation_workspace_dedupe")
+  @@index([workspace_id, created_at, id], map: "idx_ai_generation_workspace_date")
+  @@index([provider, status, next_check_at], map: "idx_ai_generation_queue")
+  @@index([created_by_id], map: "idx_ai_generation_user")
+  @@index([order_id], map: "idx_ai_generation_order")
+  @@index([product_id], map: "idx_ai_generation_product")
+}
+
 model design_assets {
   id                  BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
   workspace_id        BigInt            @db.UnsignedBigInt
@@ -153,6 +215,7 @@ model design_assets {
   order_items         order_items[]
   product_assets      product_assets[]
   slicing_results     slicing_results[]
+  ai_generation_job   ai_generation_jobs?
 
   @@index([custom_request_id], map: "idx_design_assets_request")
   @@index([design_task_id], map: "idx_design_assets_task")
@@ -438,6 +501,7 @@ model orders {
   id                  BigInt                @id @default(autoincrement()) @db.UnsignedBigInt
   workspace_id        BigInt                @db.UnsignedBigInt
   order_number        String?               @db.VarChar(60)
+  ai_generation_jobs  ai_generation_jobs[]
   customer_id         BigInt                @db.UnsignedBigInt
   custom_request_id   BigInt?               @db.UnsignedBigInt
   quotation_id        BigInt?               @unique(map: "uq_orders_quotation") @db.UnsignedBigInt
@@ -816,6 +880,8 @@ model production_jobs {
   job_number           String?            @db.VarChar(60)
   order_item_id        BigInt             @db.UnsignedBigInt
   assigned_operator_id BigInt?            @db.UnsignedBigInt
+  assigned_qc_id       BigInt?            @db.UnsignedBigInt
+  completed_quantity  Int?               @db.UnsignedInt
   status               String             @default("WAITING") @db.VarChar(40)
   priority             String             @default("NORMAL") @db.VarChar(20)
   planned_start        DateTime?          @db.DateTime(0)
@@ -829,12 +895,15 @@ model production_jobs {
   production_costs     production_costs[]
   workspaces           workspaces         @relation(fields: [workspace_id], references: [id], onDelete: Cascade, map: "production_jobs_ibfk_1")
   order_items          order_items        @relation(fields: [order_item_id], references: [id], map: "production_jobs_ibfk_2")
-  users                users?             @relation(fields: [assigned_operator_id], references: [id], map: "production_jobs_ibfk_3")
+  users                users?             @relation("ProductionOperator", fields: [assigned_operator_id], references: [id], map: "production_jobs_ibfk_3")
+  assigned_qc          users?             @relation("ProductionQcAssignee", fields: [assigned_qc_id], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_production_jobs_assigned_qc")
   qc_inspections       qc_inspections[]
   slicing_results      slicing_results[]
 
   @@unique([workspace_id, job_number], map: "uq_production_jobs_number")
   @@index([assigned_operator_id], map: "idx_production_jobs_operator")
+  @@index([workspace_id, assigned_qc_id], map: "idx_production_jobs_workspace_qc")
+  @@index([assigned_qc_id], map: "idx_production_jobs_assigned_qc")
   @@index([order_item_id], map: "idx_production_jobs_order_item")
   @@index([workspace_id, status], map: "idx_production_jobs_status")
 }
@@ -867,6 +936,8 @@ model products {
   product_images         product_images[]
   product_sales_channels product_sales_channels[]
   product_variants       product_variants[]
+  cost_calculations      cost_calculations[]
+  ai_generation_jobs     ai_generation_jobs[]
   workspaces             workspaces               @relation(fields: [workspace_id], references: [id], onDelete: Cascade, map: "products_ibfk_1")
   product_categories     product_categories?      @relation(fields: [category_id], references: [id], map: "products_ibfk_2")
   materials              materials?               @relation(fields: [default_material_id], references: [id], map: "products_ibfk_3")
@@ -1117,7 +1188,10 @@ model users {
   print_jobs                                                                             print_jobs[]
   product_assets                                                                         product_assets[]
   production_costs                                                                       production_costs[]
-  production_jobs                                                                        production_jobs[]
+  production_jobs                                                                        production_jobs[]               @relation("ProductionOperator")
+  production_qc_assignments                                                              production_jobs[]               @relation("ProductionQcAssignee")
+  cost_calculations                                                                      cost_calculations[]
+  ai_generation_jobs                                                                     ai_generation_jobs[]
   products                                                                               products[]
   qc_inspections                                                                         qc_inspections[]
   quotations                                                                             quotations[]
@@ -1190,6 +1264,8 @@ model workspaces {
   created_at            DateTime                @default(now()) @db.DateTime(0)
   updated_at            DateTime                @default(now()) @db.DateTime(0)
   audit_logs            audit_logs[]
+  cost_calculations     cost_calculations[]
+  ai_generation_jobs    ai_generation_jobs[]
   cost_components       cost_components[]
   custom_requests       custom_requests[]
   design_assets         design_assets[]

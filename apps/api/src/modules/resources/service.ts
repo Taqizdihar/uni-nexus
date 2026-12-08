@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { type ResourceDefinition } from '@uni-nexus/shared';
+import { hasPermission, type ResourceDefinition } from '@uni-nexus/shared';
+import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../lib/errors.js';
 import { audit } from '../../services/audit.js';
@@ -112,20 +113,84 @@ async function relationalConsistency(db:Database,resource:ResourceDefinition,dat
     for(const key of fixedParents)if(data[key]!==undefined&&String(data[key])!==String(existing[key]))throw new AppError(409,'Parent relationships cannot be changed after creation. Create a new record instead.','IMMUTABLE_PARENT');
   }
 }
-export async function save(resource:ResourceDefinition, body:unknown, context:ResourceContext, id?:bigint) {
+const newCustomerName = z.string().trim().min(1).max(150).optional();
+const newProductName = z.string().trim().min(1).max(180).optional();
+const assigneeDesignStatuses = new Set(['IN_PROGRESS', 'REVIEW', 'COMPLETED']);
+
+type DesignAssetUpload = { filename: string; mime: string; key: string; size: number };
+
+export async function save(resource:ResourceDefinition, body:unknown, context:ResourceContext, id?:bigint, designAssetUpload?: DesignAssetUpload) {
   if(resource.readOnly)throw new AppError(403,'This resource is read-only.');
-  const parsed=inputSchema(resource, id!==undefined).parse(body) as Row;
+  let input = designAssetUpload
+    ? { ...z.record(z.string(), z.unknown()).parse(body), file_name: designAssetUpload.filename }
+    : body;
+  let customerName: string | undefined;
+  let productName: string | undefined;
+  const isCustomRequest = resource.table === 'custom_requests';
+  if (isCustomRequest) {
+    const {new_customer_name, new_product_name, ...fields} = z.record(z.string(), z.unknown()).parse(body);
+    customerName = newCustomerName.parse(new_customer_name);
+    productName = newProductName.parse(new_product_name);
+    if ((customerName && fields.customer_id != null) || (productName && fields.existing_product_id != null))
+      throw new AppError(422, 'Gunakan satu pilihan untuk setiap koneksi.');
+    input = fields;
+  }
+  const schema = inputSchema(resource, id!==undefined);
+  const parsed = (customerName ? schema.partial({customer_id: true}) : schema).parse(input) as Row;
+  const isDesignTask = resource.table === 'design_tasks';
+  const canManageDesignTask = isDesignTask && hasPermission(context.role ?? '', 'design');
+  if (isDesignTask && !id) {
+    if (parsed.assigned_to_user_id == null)
+      throw new AppError(422, 'Pilih anggota yang akan mengerjakan desain.', 'DESIGN_ASSIGNEE_REQUIRED');
+    if (!canManageDesignTask && (
+      (parsed.status !== undefined && parsed.status !== 'PENDING') ||
+      parsed.started_at != null || parsed.completed_at != null
+    ))
+      throw new AppError(403, 'Tugas desain baru harus dimulai dengan status Menunggu.', 'FORBIDDEN');
+  }
+  if (isCustomRequest && !id && !hasPermission(context.role ?? '', 'sales')) {
+    if ((parsed.status && parsed.status !== 'NEW') || parsed.assigned_designer_id != null)
+      throw new AppError(403, 'Permintaan baru harus berstatus Baru. Penugasan desainer memerlukan izin penjualan.', 'FORBIDDEN');
+  }
   assertPrinterPolicy(resource, parsed, context, id === undefined);
-  if(id&&Object.keys(parsed).length===0)throw new AppError(422,'Provide at least one editable field.');
+  if(id&&Object.keys(parsed).length===0&&!customerName&&!productName)throw new AppError(422,'Provide at least one editable field.');
   // SERIALIZABLE protects scope validation, stock, state transitions, and parent totals as one unit.
   for(let attempt=0;attempt<3;attempt++) {
     try {
       return await prisma.$transaction(async tx=>{
         const existing=id?await detail(resource,id,context,tx,false):null;
-        let data={...parsed};
+        if (isDesignTask && existing && !canManageDesignTask && (
+          String(existing.assigned_to_user_id) !== String(context.userId) ||
+          Object.keys(parsed).length !== 1 ||
+          !assigneeDesignStatuses.has(String(parsed.status))
+        ))
+          throw new AppError(403, 'Hanya anggota yang ditugaskan dapat memperbarui progres tugas ini.', 'FORBIDDEN');
+        let data: Row = designAssetUpload ? {
+          ...parsed,
+          storage_provider: 'LOCAL',
+          bucket_name: null,
+          object_key: designAssetUpload.key,
+          mime_type: designAssetUpload.mime,
+          file_size_bytes: BigInt(designAssetUpload.size),
+        } : { ...parsed };
         if(resource.table==='printers') await normalizePrinterData(tx,data,context,id);
         await verifyReferences(tx,resource,data,context.workspaceId,context.userId);
         await relationalConsistency(tx,resource,data,existing);
+        if (customerName) {
+          const customer = await tx.customers.create({ data: { full_name: customerName } });
+          data.customer_id = customer.id;
+          await audit(tx, context, 'CREATE', 'customers', customer.id, undefined, customer);
+        }
+        if (productName) {
+          const product = await tx.products.create({ data: {
+            name: productName,
+            product_type: 'CUSTOM',
+            workspace_id: context.workspaceId,
+            created_by_user_id: context.userId,
+          } });
+          data.existing_product_id = product.id;
+          await audit(tx, context, 'CREATE', 'products', product.id, undefined, product);
+        }
         const names=modelFor(resource.table).fields.map(field=>field.name);
         if(!id){
           if(names.includes('workspace_id'))data.workspace_id=context.workspaceId;

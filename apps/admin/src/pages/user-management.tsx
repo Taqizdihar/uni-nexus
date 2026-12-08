@@ -279,7 +279,7 @@ export function UserManagement() {
       )}
       <nav className="section-tabs" aria-label="Status akun">
         {tabs.map((item) => (
-          <button key={item.key} className={tab === item.key ? 'selected' : ''} onClick={() => setSearchParams(item.key === 'PENDING' ? {} : { tab: item.key })}>
+          <button type="button" key={item.key} aria-pressed={tab === item.key} className={tab === item.key ? 'selected' : ''} onClick={() => setSearchParams(item.key === 'PENDING' ? {} : { tab: item.key })}>
             {item.label}{item.key === 'REQUESTS' && requests.data && <span className="badge amber" style={{ marginLeft: 8 }}>{requests.data.pending_count}</span>}
           </button>
         ))}
